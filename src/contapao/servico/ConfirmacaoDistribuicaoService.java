@@ -14,6 +14,9 @@ public class ConfirmacaoDistribuicaoService {
 
     private static final List<String> ORDEM_PRIORIDADE = List.of("Padaria A", "Padaria B", "Padaria C");
 
+    private record CalculoValidado(Map<String, Integer> distribuicao, int totalDistribuido) {
+    }
+
     private final RepositorioReposicao repositorio;
     private PoliticaRateio politicaRateio;
 
@@ -30,7 +33,17 @@ public class ConfirmacaoDistribuicaoService {
         return politicaRateio;
     }
 
+    public Map<String, Integer> simular(int cicloId, String insumo, Map<String, Integer> demandasPorUnidade) {
+        return calcularEValidar(cicloId, insumo, demandasPorUnidade).distribuicao();
+    }
+
     public Map<String, Integer> confirmar(int cicloId, String insumo, Map<String, Integer> demandasPorUnidade) {
+        CalculoValidado calculo = calcularEValidar(cicloId, insumo, demandasPorUnidade);
+        repositorio.registrarDistribuicaoAtomica(cicloId, insumo, calculo.totalDistribuido(), calculo.distribuicao());
+        return calculo.distribuicao();
+    }
+
+    private CalculoValidado calcularEValidar(int cicloId, String insumo, Map<String, Integer> demandasPorUnidade) {
         if (insumo == null || insumo.isBlank()) {
             throw new IllegalArgumentException("Insumo não informado.");
         }
@@ -44,6 +57,9 @@ public class ConfirmacaoDistribuicaoService {
             throw new IllegalStateException(
                     "Transição inválida: o ciclo precisa estar ENCERRADO antes de distribuir (estado atual: " + estado + ").");
         }
+        if (!repositorio.consultarAtendimentos(cicloId, insumo).isEmpty()) {
+            throw new IllegalStateException("Operação bloqueada: o insumo '" + insumo + "' já foi distribuído neste ciclo.");
+        }
 
         int estoqueDisponivel = repositorio.consultarSaldoCentral(insumo);
 
@@ -54,9 +70,7 @@ public class ConfirmacaoDistribuicaoService {
         }
 
         int totalDistribuido = validarInvariantes(estoqueDisponivel, demandas, distribuicao);
-
-        repositorio.registrarDistribuicaoAtomica(cicloId, insumo, totalDistribuido, distribuicao);
-        return distribuicao;
+        return new CalculoValidado(distribuicao, totalDistribuido);
     }
 
     private Map<String, Integer> ordenarPorPrioridade(Map<String, Integer> origem) {
@@ -75,6 +89,9 @@ public class ConfirmacaoDistribuicaoService {
             throw new IllegalArgumentException("Nenhuma solicitação informada.");
         }
         for (Map.Entry<String, Integer> e : demandas.entrySet()) {
+            if (e.getKey() == null || e.getKey().isBlank()) {
+                throw new IllegalArgumentException("Código/nome da unidade não informado.");
+            }
             if (e.getValue() == null || e.getValue() < 0) {
                 throw new IllegalArgumentException("Quantidade solicitada inválida para a unidade " + e.getKey());
             }
@@ -82,7 +99,12 @@ public class ConfirmacaoDistribuicaoService {
     }
 
     private int validarInvariantes(int estoque, Map<String, Integer> demandas, Map<String, Integer> distribuicao) {
-        int total = 0;
+        if (!distribuicao.keySet().equals(demandas.keySet())) {
+            throw new IllegalStateException(
+                    "Violação de invariante: a política deve retornar exatamente as unidades solicitadas.");
+        }
+
+        long total = 0L;
         for (Map.Entry<String, Integer> e : distribuicao.entrySet()) {
             Integer pedido = demandas.get(e.getKey());
             Integer atendido = e.getValue();
@@ -94,6 +116,6 @@ public class ConfirmacaoDistribuicaoService {
         if (total > estoque) {
             throw new IllegalStateException("Violação de invariante: total distribuído excede o estoque disponível.");
         }
-        return total;
+        return Math.toIntExact(total);
     }
 }

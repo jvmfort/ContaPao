@@ -243,13 +243,13 @@ class ConfirmacaoDistribuicaoServiceTest {
     @Test
     @DisplayName("Invariante: unidade que não pediu")
     void unidadeInexistente() {
-        assertInvariante(Map.of("Padaria Fantasma", 10), 10, 10, 10, "atendimento inválido");
+        assertInvariante(Map.of("Padaria Fantasma", 10), 10, 10, 10, "exatamente as unidades solicitadas");
     }
 
     @Test
     @DisplayName("Invariante: quantidade negativa")
     void quantidadeNegativa() {
-        assertInvariante(Map.of("Padaria A", -1), 10, 10, 10, "atendimento inválido");
+        assertInvariante(Map.of("Padaria A", -1, "Padaria B", 0, "Padaria C", 0), 10, 10, 10, "atendimento inválido");
     }
 
     @Test
@@ -257,19 +257,21 @@ class ConfirmacaoDistribuicaoServiceTest {
     void quantidadeNula() {
         Map<String, Integer> comNulo = new HashMap<>();
         comNulo.put("Padaria A", null);
+        comNulo.put("Padaria B", 0);
+        comNulo.put("Padaria C", 0);
         assertInvariante(comNulo, 10, 10, 10, "atendimento inválido");
     }
 
     @Test
     @DisplayName("Invariante RN03: acima do pedido")
     void acimaDoPedido() {
-        assertInvariante(Map.of("Padaria A", 15), 10, 10, 10, "atendimento inválido");
+        assertInvariante(Map.of("Padaria A", 15, "Padaria B", 0, "Padaria C", 0), 10, 10, 10, "atendimento inválido");
     }
 
     @Test
     @DisplayName("Invariante RN03: soma maior que o estoque")
     void somaMaiorQueEstoque() {
-        assertInvariante(Map.of("Padaria A", 60, "Padaria B", 60), 60, 60, 10, "excede o estoque");
+        assertInvariante(Map.of("Padaria A", 60, "Padaria B", 60, "Padaria C", 0), 60, 60, 10, "excede o estoque");
     }
 
     @Test

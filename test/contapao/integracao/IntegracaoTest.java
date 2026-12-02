@@ -19,8 +19,11 @@ class IntegracaoTest {
     }
 
     @Test
-    void adapterRecusaQuantidadeInvalida() {
+    void adapterRejeitaApiNulaEEntradasInvalidas() {
+        assertThrows(NullPointerException.class, () -> new MoinhoLegadoAdapter(null));
         FornecedorInsumo fornecedor = new MoinhoLegadoAdapter(new ApiMoinhoLegado());
+        assertFalse(fornecedor.solicitarInsumo(null, 5));
+        assertFalse(fornecedor.solicitarInsumo("   ", 5));
         assertFalse(fornecedor.solicitarInsumo("Farinha Especial", 0));
         assertFalse(fornecedor.solicitarInsumo("Farinha Especial", -3));
     }

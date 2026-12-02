@@ -1,13 +1,18 @@
 package contapao.acesso;
 
-/** Gerente: registra e consulta apenas a própria padaria (RN02). */
 public class PerfilGerenteFilial implements PerfilAcesso {
 
     private final String nome;
     private final String codigoPadaria;
 
     public PerfilGerenteFilial(String nome, String codigoPadaria) {
-        this.nome = nome;
+        if (nome == null || nome.isBlank()) {
+            throw new IllegalArgumentException("O nome do gerente é obrigatório.");
+        }
+        if (codigoPadaria == null || !codigoPadaria.matches("[ABC]")) {
+            throw new IllegalArgumentException("A padaria deve ser A, B ou C.");
+        }
+        this.nome = nome.trim();
         this.codigoPadaria = codigoPadaria;
     }
 

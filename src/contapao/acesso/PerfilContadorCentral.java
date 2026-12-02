@@ -1,12 +1,14 @@
 package contapao.acesso;
 
-/** Contador: gerencia o ciclo, consolida e confirma; não registra solicitação. */
 public class PerfilContadorCentral implements PerfilAcesso {
 
     private final String nome;
 
     public PerfilContadorCentral(String nome) {
-        this.nome = nome;
+        if (nome == null || nome.isBlank()) {
+            throw new IllegalArgumentException("O nome do contador é obrigatório.");
+        }
+        this.nome = nome.trim();
     }
 
     @Override

@@ -1,4 +1,3 @@
-
 package contapao.expedicao;
 
 import java.util.List;
@@ -44,7 +43,9 @@ public final class CentralExpedicaoMatriz {
         for (ObservadorExpedicao o : observadores) {
             try {
                 o.aoEncerrarCiclo(cicloId);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                System.err.println("[CentralExpedicaoMatriz] Falha ao notificar encerramento ao observador "
+                        + o.getClass().getSimpleName() + ": " + e.getMessage());
             }
         }
     }
@@ -53,7 +54,9 @@ public final class CentralExpedicaoMatriz {
         for (ObservadorExpedicao o : observadores) {
             try {
                 o.aoDistribuirCiclo(cicloId, insumo, atendimentos);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                System.err.println("[CentralExpedicaoMatriz] Falha ao notificar distribuição ao observador "
+                        + o.getClass().getSimpleName() + ": " + e.getMessage());
             }
         }
     }

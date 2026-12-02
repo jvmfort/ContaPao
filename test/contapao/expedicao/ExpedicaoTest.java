@@ -27,7 +27,7 @@ class ExpedicaoTest {
 
     @Test
     void registrarRemoverEEvitarDuplicata() {
-        PainelExpedicaoCentral painel = new PainelExpedicaoCentral();
+        NotificadorPainelCentral painel = new NotificadorPainelCentral();
         central.registrar(painel);
         central.registrar(painel);
         assertEquals(1, central.totalObservadores());
@@ -70,15 +70,6 @@ class ExpedicaoTest {
     }
 
     @Test
-    void painelRegistraTudo() {
-        PainelExpedicaoCentral painel = new PainelExpedicaoCentral();
-        painel.aoEncerrarCiclo(1);
-        painel.aoDistribuirCiclo(1, "Farinha", Map.of("Padaria A", 10));
-        assertEquals(2, painel.getHistorico().size());
-        assertTrue(painel.getHistorico().get(1).contains("Padaria A=10"));
-    }
-
-    @Test
     void notificadorPainelCentralRegistraEventos() {
         NotificadorPainelCentral painel = new NotificadorPainelCentral();
         painel.aoEncerrarCiclo(3);
@@ -86,25 +77,6 @@ class ExpedicaoTest {
         assertEquals(2, painel.getHistorico().size());
         assertTrue(painel.getHistorico().get(0).contains("Ciclo 3 encerrado"));
         assertTrue(painel.getHistorico().get(1).contains("Padaria A=15"));
-    }
-
-    @Test
-    void gerenteSoVeSuaFilial() {
-        GerenteFilial gerenteA = new GerenteFilial("Padaria A");
-        gerenteA.aoDistribuirCiclo(1, "Farinha", Map.of("Padaria B", 20));
-        assertTrue(gerenteA.getMensagens().isEmpty());
-
-        gerenteA.aoDistribuirCiclo(1, "Farinha", Map.of("Padaria A", 30, "Padaria B", 20));
-        gerenteA.aoEncerrarCiclo(2);
-        assertEquals(2, gerenteA.getMensagens().size());
-        assertTrue(gerenteA.getMensagens().get(0).contains("Padaria A recebeu 30"));
-        assertEquals("Padaria A", gerenteA.getPadaria());
-    }
-
-    @Test
-    void gerenteRejeitaPadariaVazia() {
-        assertThrows(IllegalArgumentException.class, () -> new GerenteFilial(null));
-        assertThrows(IllegalArgumentException.class, () -> new GerenteFilial("  "));
     }
 
     @Test

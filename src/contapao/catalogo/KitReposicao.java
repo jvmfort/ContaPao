@@ -10,19 +10,41 @@ public class KitReposicao implements ItemReposicao {
     private final List<ItemReposicao> itens = new ArrayList<>();
 
     public KitReposicao(String nome) {
-        this.nome = Objects.requireNonNull(nome);
+        Objects.requireNonNull(nome, "Nome do kit não pode ser nulo.");
+        if (nome.isBlank()) {
+            throw new IllegalArgumentException("Nome do kit não pode estar em branco.");
+        }
+        this.nome = nome;
     }
 
-    public String getNome() { return nome; }
+    public String getNome() {
+        return nome;
+    }
 
     public void adicionar(ItemReposicao item) {
-        if (item == this) throw new IllegalArgumentException("Um kit não pode conter a si mesmo.");
-        itens.add(Objects.requireNonNull(item));
+        Objects.requireNonNull(item, "Item não pode ser nulo.");
+        if (item == this || (item instanceof KitReposicao sub && sub.contem(this))) {
+            throw new IllegalArgumentException("Um kit não pode conter a si mesmo (direta ou indiretamente).");
+        }
+        itens.add(item);
     }
 
-    public void remover(ItemReposicao item) { itens.remove(item); }
+    private boolean contem(ItemReposicao alvo) {
+        for (ItemReposicao item : itens) {
+            if (item == alvo || (item instanceof KitReposicao sub && sub.contem(alvo))) {
+                return true;
+            }
+        }
+        return false;
+    }
 
-    public List<ItemReposicao> getItens() { return Collections.unmodifiableList(itens); }
+    public void remover(ItemReposicao item) {
+        itens.remove(item);
+    }
+
+    public List<ItemReposicao> getItens() {
+        return Collections.unmodifiableList(itens);
+    }
 
     @Override
     public double calcularCusto() {

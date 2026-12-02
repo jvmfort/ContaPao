@@ -6,8 +6,9 @@ import contapao.acesso.PerfilGerenteFilial;
 import contapao.catalogo.Insumo;
 import contapao.catalogo.KitReposicao;
 import contapao.expedicao.CentralExpedicaoMatriz;
-import contapao.expedicao.GerenteFilial;
-import contapao.expedicao.PainelExpedicaoCentral;
+import contapao.expedicao.NotificadorGerenteFilial;
+import contapao.expedicao.NotificadorPainelCentral;
+import contapao.expedicao.SituacaoSolicitacao;
 import contapao.expedicao.StatusCiclo;
 import contapao.frete.CalculoFrete;
 import contapao.frete.FreteFactory;
@@ -47,6 +48,7 @@ class ReposicaoPadariaFacadeTest {
     private ReposicaoPadariaFacade fachada;
     private PerfilAcesso contador;
     private PerfilAcesso gerenteA;
+    private PerfilAcesso gerenteB;
 
     @BeforeEach
     void setUp() {
@@ -61,6 +63,7 @@ class ReposicaoPadariaFacadeTest {
         fachada = new ReposicaoPadariaFacade(repositorio, new RateioProporcional(), financeiro, guias, null);
         contador = new PerfilContadorCentral("Ana");
         gerenteA = new PerfilGerenteFilial("Carlos", "A");
+        gerenteB = new PerfilGerenteFilial("Beatriz", "B");
     }
 
     @AfterEach
@@ -108,11 +111,16 @@ class ReposicaoPadariaFacadeTest {
     }
 
     @Test
-    void gerenteBloqueado() {
+    void gerenteBloqueadoEmOperacoesDaMatriz() {
         assertThrows(SecurityException.class, () ->
                 fachada.confirmarDistribuicao(gerenteA, 1, FARINHA, demandas(20, 20, 20)));
         assertThrows(SecurityException.class, () -> fachada.abrirCiclo(gerenteA, 10));
         assertThrows(SecurityException.class, () -> fachada.encerrarCiclo(gerenteA, 1));
+        assertThrows(SecurityException.class, () -> fachada.cadastrarEstoque(gerenteA, FARINHA, 50));
+        assertThrows(SecurityException.class, () -> fachada.reabastecerViaFornecedor(gerenteA, FARINHA, 50));
+        assertThrows(SecurityException.class, () -> fachada.resetarDadosInterface(gerenteA));
+        assertThrows(SecurityException.class, () -> fachada.processarReposicao(
+                gerenteA, "PAD-A", FARINHA, 10, 10, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
         assertEquals(100, repositorio.consultarSaldoCentral(FARINHA));
         assertEquals(StatusCiclo.ENCERRADO, repositorio.consultarEstadoCiclo(1));
     }
@@ -123,10 +131,57 @@ class ReposicaoPadariaFacadeTest {
                 fachada.confirmarDistribuicao(null, 1, FARINHA, demandas(20, 20, 20)));
         assertThrows(SecurityException.class, () -> fachada.abrirCiclo(null, 10));
         assertThrows(SecurityException.class, () -> fachada.encerrarCiclo(null, 1));
+        assertThrows(SecurityException.class, () -> fachada.cadastrarEstoque(null, FARINHA, 10));
+        assertThrows(SecurityException.class, () -> fachada.consultarSolicitacoes(null, 1, FARINHA));
+        assertThrows(SecurityException.class, () -> fachada.processarReposicao(
+                null, "PAD-A", FARINHA, 10, 10, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
     }
 
     @Test
-    void contadorDistribui() {
+    void gerenteRegistraEConsultaApenasPropriaPadaria() {
+        fachada.abrirCiclo(contador, 2);
+        fachada.registrarSolicitacao(gerenteA, 2, "A", FARINHA, 45);
+        fachada.registrarSolicitacao(gerenteB, 2, "Padaria B", FARINHA, 60);
+
+        assertEquals(Map.of("Padaria A", 45), fachada.consultarSolicitacoes(gerenteA, 2, FARINHA));
+        assertEquals(Map.of("Padaria A", 45, "Padaria B", 60), fachada.consultarSolicitacoes(contador, 2, FARINHA));
+
+        fachada.encerrarCiclo(contador, 2);
+        fachada.confirmarDistribuicao(contador, 2, FARINHA, fachada.consultarSolicitacoes(contador, 2, FARINHA));
+
+        assertEquals(1, fachada.consultarAtendimentos(gerenteA, 2, FARINHA).size());
+        assertTrue(fachada.consultarAtendimentos(gerenteA, 2, FARINHA).containsKey("Padaria A"));
+        assertEquals(Map.of("Padaria A", SituacaoSolicitacao.PARCIAL),
+                fachada.consultarSituacoesSolicitacoes(gerenteA, 2, FARINHA));
+    }
+
+    @Test
+    void solicitacaoBloqueadaParaOutraPadariaContadorOuNulo() {
+        fachada.abrirCiclo(contador, 2);
+        assertThrows(SecurityException.class, () ->
+                fachada.registrarSolicitacao(gerenteA, 2, "B", FARINHA, 20));
+        assertThrows(SecurityException.class, () ->
+                fachada.registrarSolicitacao(contador, 2, "A", FARINHA, 20));
+        assertThrows(SecurityException.class, () ->
+                fachada.registrarSolicitacao(null, 2, "A", FARINHA, 20));
+        assertThrows(IllegalArgumentException.class, () ->
+                fachada.registrarSolicitacao(gerenteA, 2, " ", FARINHA, 20));
+        assertTrue(repositorio.consultarSolicitacoes(2, FARINHA).isEmpty());
+    }
+
+    @Test
+    void reabastecerViaFornecedorUsaAdapterESomaEstoque() {
+        assertTrue(fachada.reabastecerViaFornecedor(contador, FARINHA, 25));
+        assertEquals(125, fachada.consultarSaldoCentral(FARINHA));
+
+        fachada.setFornecedorInsumo((insumo, qtd) -> false);
+        assertFalse(fachada.reabastecerViaFornecedor(contador, FARINHA, 25));
+        assertEquals(125, fachada.consultarSaldoCentral(FARINHA));
+        assertThrows(NullPointerException.class, () -> fachada.setFornecedorInsumo(null));
+    }
+
+    @Test
+    void contadorDistribuiECadastraEstoque() {
         Map<String, Integer> r = fachada.confirmarDistribuicao(contador, 1, FARINHA, demandas(70, 40, 40));
         assertEquals(Map.of("Padaria A", 48, "Padaria B", 26, "Padaria C", 26), r);
         assertEquals(0, repositorio.consultarSaldoCentral(FARINHA));
@@ -134,7 +189,7 @@ class ReposicaoPadariaFacadeTest {
 
         fachada.abrirCiclo(contador, 2);
         fachada.encerrarCiclo(contador, 2);
-        repositorio.cadastrarEstoque(FARINHA, 100);
+        fachada.cadastrarEstoque(contador, FARINHA, 100);
         fachada.trocarPolitica(new RateioPorPrioridade());
         Map<String, Integer> r2 = fachada.confirmarDistribuicao(contador, 2, FARINHA, demandas(60, 50, 30));
         assertEquals(Map.of("Padaria A", 60, "Padaria B", 40, "Padaria C", 0), r2);
@@ -151,8 +206,8 @@ class ReposicaoPadariaFacadeTest {
 
     @Test
     void observadoresSaoNotificados() {
-        PainelExpedicaoCentral painel = new PainelExpedicaoCentral();
-        GerenteFilial gerenteFilialB = new GerenteFilial("Padaria B");
+        NotificadorPainelCentral painel = new NotificadorPainelCentral();
+        NotificadorGerenteFilial gerenteFilialB = new NotificadorGerenteFilial("Beatriz", "B");
         CentralExpedicaoMatriz.getInstance().registrar(painel);
         CentralExpedicaoMatriz.getInstance().registrar(gerenteFilialB);
 
@@ -169,7 +224,7 @@ class ReposicaoPadariaFacadeTest {
 
     @Test
     void recusaNaoNotifica() {
-        PainelExpedicaoCentral painel = new PainelExpedicaoCentral();
+        NotificadorPainelCentral painel = new NotificadorPainelCentral();
         CentralExpedicaoMatriz.getInstance().registrar(painel);
         assertThrows(SecurityException.class, () ->
                 fachada.confirmarDistribuicao(gerenteA, 1, FARINHA, demandas(10, 10, 10)));
@@ -219,7 +274,10 @@ class ReposicaoPadariaFacadeTest {
     }
 
     @Test
-    void distribuiEExpedeDebitoRecusado() {
+    void distribuiEExpedeDebitoInvalidoMantemBancoIntacto() {
+        NotificadorPainelCentral painel = new NotificadorPainelCentral();
+        CentralExpedicaoMatriz.getInstance().registrar(painel);
+
         FreteFactory freteNegativo = new FreteFactory() {
             @Override
             public CalculoFrete criarFrete() {
@@ -228,6 +286,11 @@ class ReposicaoPadariaFacadeTest {
         };
         assertThrows(IllegalStateException.class, () -> fachada.confirmarDistribuicaoEExpedir(
                 contador, 1, FARINHA, new Insumo("Farinha", 1.0), freteNegativo, demandas(10, 10, 10)));
+
+        assertEquals(100, repositorio.consultarSaldoCentral(FARINHA));
+        assertEquals(StatusCiclo.ENCERRADO, repositorio.consultarEstadoCiclo(1));
+        assertTrue(guias.getGuiasEmitidas().isEmpty());
+        assertTrue(painel.getHistorico().isEmpty());
     }
 
     @Test
@@ -236,7 +299,8 @@ class ReposicaoPadariaFacadeTest {
         AlertaSonoro espiao = alertas::add;
         fachada.setAlertaSonoro(espiao);
 
-        boolean ok = fachada.processarReposicao("PAD-A", FARINHA, 50, 40, new Insumo("Farinha", 1.5), new FrotaPropriaFactory());
+        boolean ok = fachada.processarReposicao(
+                contador, "PAD-A", FARINHA, 50, 40, new Insumo("Farinha", 1.5), new FrotaPropriaFactory());
 
         assertTrue(ok);
         assertEquals(60, repositorio.consultarSaldoCentral(FARINHA));
@@ -253,8 +317,8 @@ class ReposicaoPadariaFacadeTest {
         kit.adicionar(new Insumo("Fermento", 30.0));
         kit.adicionar(new Insumo("Acucar", 20.0));
 
-        assertTrue(fachada.processarReposicao("PAD-B", "Fermento Biologico Seco", 20, 20, kit, new FreteRefrigeradoFactory()));
-        assertTrue(fachada.processarReposicao("PAD-C", "Acucar Cristal", 10, 10, kit, new RetiradaMatrizFactory()));
+        assertTrue(fachada.processarReposicao(contador, "PAD-B", "Fermento Biologico Seco", 20, 20, kit, new FreteRefrigeradoFactory()));
+        assertTrue(fachada.processarReposicao(contador, "PAD-C", "Acucar Cristal", 10, 10, kit, new RetiradaMatrizFactory()));
 
         assertEquals(180, repositorio.consultarSaldoCentral("Fermento Biologico Seco"));
         assertEquals(290, repositorio.consultarSaldoCentral("Acucar Cristal"));
@@ -264,22 +328,23 @@ class ReposicaoPadariaFacadeTest {
 
     @Test
     void reposicaoAtendidoMaiorQueSolicitado() {
-        assertFalse(fachada.processarReposicao("PAD-A", FARINHA, 10, 15, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
+        assertFalse(fachada.processarReposicao(contador, "PAD-A", FARINHA, 10, 15, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
         assertEquals(100, repositorio.consultarSaldoCentral(FARINHA));
     }
 
     @Test
     void reposicaoSaldoInsuficiente() {
-        assertFalse(fachada.processarReposicao("PAD-A", FARINHA, 600, 600, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
+        assertFalse(fachada.processarReposicao(contador, "PAD-A", FARINHA, 600, 600, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
         assertEquals(100, repositorio.consultarSaldoCentral(FARINHA));
     }
 
     @Test
     void reposicaoQuantidadesInvalidas() {
         Insumo f = new Insumo("F", 1.0);
-        assertFalse(fachada.processarReposicao("PAD-A", FARINHA, 0, 10, f, new RetiradaMatrizFactory()));
-        assertFalse(fachada.processarReposicao("PAD-A", FARINHA, 10, 0, f, new RetiradaMatrizFactory()));
-        assertFalse(fachada.processarReposicao("PAD-A", FARINHA, -5, 5, f, new RetiradaMatrizFactory()));
+        assertFalse(fachada.processarReposicao(contador, " ", FARINHA, 10, 10, f, new RetiradaMatrizFactory()));
+        assertFalse(fachada.processarReposicao(contador, "PAD-A", FARINHA, 0, 10, f, new RetiradaMatrizFactory()));
+        assertFalse(fachada.processarReposicao(contador, "PAD-A", FARINHA, 10, 0, f, new RetiradaMatrizFactory()));
+        assertFalse(fachada.processarReposicao(contador, "PAD-A", FARINHA, -5, 5, f, new RetiradaMatrizFactory()));
         assertEquals(100, repositorio.consultarSaldoCentral(FARINHA));
     }
 
@@ -291,7 +356,7 @@ class ReposicaoPadariaFacadeTest {
                 return () -> -1000.0;
             }
         };
-        assertFalse(fachada.processarReposicao("PAD-A", FARINHA, 10, 10, new Insumo("F", 1.0), freteNegativo));
+        assertFalse(fachada.processarReposicao(contador, "PAD-A", FARINHA, 10, 10, new Insumo("F", 1.0), freteNegativo));
         assertEquals(100, repositorio.consultarSaldoCentral(FARINHA));
         assertTrue(guias.getGuiasEmitidas().isEmpty());
     }
@@ -299,16 +364,16 @@ class ReposicaoPadariaFacadeTest {
     @Test
     void reposicaoRejeitaNulosEInsumoInexistente() {
         assertThrows(NullPointerException.class, () ->
-                fachada.processarReposicao("PAD-A", FARINHA, 10, 10, null, new RetiradaMatrizFactory()));
+                fachada.processarReposicao(contador, "PAD-A", FARINHA, 10, 10, null, new RetiradaMatrizFactory()));
         assertThrows(NullPointerException.class, () ->
-                fachada.processarReposicao("PAD-A", FARINHA, 10, 10, new Insumo("F", 1.0), null));
+                fachada.processarReposicao(contador, "PAD-A", FARINHA, 10, 10, new Insumo("F", 1.0), null));
         assertThrows(IllegalArgumentException.class, () ->
-                fachada.processarReposicao("PAD-A", "Insumo Fantasma", 10, 10, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
+                fachada.processarReposicao(contador, "PAD-A", "Insumo Fantasma", 10, 10, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
     }
 
     @Test
     void estoqueUnico() {
-        assertTrue(fachada.processarReposicao("PAD-A", FARINHA, 30, 30, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
+        assertTrue(fachada.processarReposicao(contador, "PAD-A", FARINHA, 30, 30, new Insumo("F", 1.0), new RetiradaMatrizFactory()));
         Map<String, Integer> r = fachada.confirmarDistribuicao(contador, 1, FARINHA, demandas(50, 50, 50));
         assertEquals(70, r.values().stream().mapToInt(Integer::intValue).sum());
         assertEquals(0, repositorio.consultarSaldoCentral(FARINHA));

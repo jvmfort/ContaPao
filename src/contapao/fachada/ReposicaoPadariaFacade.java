@@ -3,10 +3,15 @@ package contapao.fachada;
 import contapao.acesso.PerfilAcesso;
 import contapao.catalogo.ItemReposicao;
 import contapao.expedicao.CentralExpedicaoMatriz;
+import contapao.expedicao.SituacaoSolicitacao;
+import contapao.expedicao.StatusCiclo;
 import contapao.frete.FreteFactory;
 import contapao.frete.PedidoReposicao;
 import contapao.integracao.AlertaSonoro;
 import contapao.integracao.AlertaSonoroNulo;
+import contapao.integracao.ApiMoinhoLegado;
+import contapao.integracao.FornecedorInsumo;
+import contapao.integracao.MoinhoLegadoAdapter;
 import contapao.persistencia.RepositorioReposicao;
 import contapao.rateio.PoliticaRateio;
 import contapao.servico.ConfirmacaoDistribuicaoService;
@@ -14,6 +19,8 @@ import contapao.servico.EstoqueMatrizService;
 import contapao.servico.FinanceiroInternoService;
 import contapao.servico.GuiaRemessaService;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -25,6 +32,7 @@ public class ReposicaoPadariaFacade {
     private final FinanceiroInternoService financeiroService;
     private final GuiaRemessaService guiaService;
     private final CentralExpedicaoMatriz central = CentralExpedicaoMatriz.getInstance();
+    private FornecedorInsumo fornecedorInsumo;
     private AlertaSonoro alertaSonoro;
 
     public ReposicaoPadariaFacade(RepositorioReposicao repositorio,
@@ -37,6 +45,7 @@ public class ReposicaoPadariaFacade {
         this.estoqueService = new EstoqueMatrizService(repositorio);
         this.financeiroService = Objects.requireNonNull(financeiroService, "Financeiro não pode ser nulo.");
         this.guiaService = Objects.requireNonNull(guiaService, "Serviço de guia não pode ser nulo.");
+        this.fornecedorInsumo = new MoinhoLegadoAdapter(new ApiMoinhoLegado());
         this.alertaSonoro = (alertaSonoro != null) ? alertaSonoro : new AlertaSonoroNulo();
     }
 
@@ -50,6 +59,10 @@ public class ReposicaoPadariaFacade {
 
     public void setAlertaSonoro(AlertaSonoro alertaSonoro) {
         this.alertaSonoro = (alertaSonoro != null) ? alertaSonoro : new AlertaSonoroNulo();
+    }
+
+    public void setFornecedorInsumo(FornecedorInsumo fornecedorInsumo) {
+        this.fornecedorInsumo = Objects.requireNonNull(fornecedorInsumo, "Fornecedor de insumo não pode ser nulo.");
     }
 
     public AlertaSonoro getAlertaSonoro() {
@@ -68,6 +81,52 @@ public class ReposicaoPadariaFacade {
         return guiaService;
     }
 
+    public StatusCiclo consultarEstadoCiclo(int cicloId) {
+        return repositorio.consultarEstadoCiclo(cicloId);
+    }
+
+    public int consultarSaldoCentral(String insumo) {
+        return estoqueService.consultarSaldo(insumo);
+    }
+
+    public List<String> listarInsumos() {
+        return repositorio.listarInsumos();
+    }
+
+    public Map<String, Integer> consultarSolicitacoes(PerfilAcesso perfil, int cicloId, String insumo) {
+        PerfilAcesso p = exigirPerfil(perfil);
+        return filtrarPorPerfil(p, repositorio.consultarSolicitacoes(cicloId, insumo));
+    }
+
+    public Map<String, SituacaoSolicitacao> consultarSituacoesSolicitacoes(PerfilAcesso perfil, int cicloId, String insumo) {
+        PerfilAcesso p = exigirPerfil(perfil);
+        return filtrarPorPerfil(p, repositorio.consultarSituacoesSolicitacoes(cicloId, insumo));
+    }
+
+    public Map<String, Integer> consultarAtendimentos(PerfilAcesso perfil, int cicloId, String insumo) {
+        PerfilAcesso p = exigirPerfil(perfil);
+        return filtrarPorPerfil(p, repositorio.consultarAtendimentos(cicloId, insumo));
+    }
+
+    public void cadastrarEstoque(PerfilAcesso perfil, String insumo, int quantidade) {
+        exigirPerfil(perfil).exigirGerenciarCiclo();
+        estoqueService.cadastrarEstoque(insumo, quantidade);
+    }
+
+    public boolean reabastecerViaFornecedor(PerfilAcesso perfil, String insumo, int quantidade) {
+        exigirPerfil(perfil).exigirGerenciarCiclo();
+        if (!fornecedorInsumo.solicitarInsumo(insumo, quantidade)) {
+            return false;
+        }
+        estoqueService.cadastrarEstoque(insumo, quantidade);
+        return true;
+    }
+
+    public void resetarDadosInterface(PerfilAcesso perfil) {
+        exigirPerfil(perfil).exigirGerenciarCiclo();
+        repositorio.resetarDadosInterface();
+    }
+
     public void abrirCiclo(PerfilAcesso perfil, int cicloId) {
         exigirPerfil(perfil).exigirGerenciarCiclo();
         repositorio.criarCiclo(cicloId);
@@ -77,6 +136,16 @@ public class ReposicaoPadariaFacade {
         exigirPerfil(perfil).exigirGerenciarCiclo();
         repositorio.encerrarCiclo(cicloId);
         central.notificarEncerramento(cicloId);
+    }
+
+    public void registrarSolicitacao(PerfilAcesso perfil, int cicloId, String codigoPadaria,
+                                     String insumo, int quantidade) {
+        if (codigoPadaria == null || codigoPadaria.isBlank()) {
+            throw new IllegalArgumentException("Código da padaria não informado.");
+        }
+        String codigo = codigoDe(codigoPadaria);
+        exigirPerfil(perfil).exigirRegistroSolicitacao(codigo);
+        repositorio.registrarSolicitacao(cicloId, insumo, "Padaria " + codigo, quantidade);
     }
 
     public Map<String, Integer> confirmarDistribuicao(PerfilAcesso perfil, int cicloId, String insumo,
@@ -92,6 +161,21 @@ public class ReposicaoPadariaFacade {
                                                               Map<String, Integer> demandasPorUnidade) {
         Objects.requireNonNull(item, "Item de reposição não pode ser nulo.");
         Objects.requireNonNull(freteFactory, "Fábrica de frete não pode ser nula.");
+        exigirPerfil(perfil).exigirConfirmarDistribuicao();
+
+        Map<String, Integer> previa = distribuicaoService.simular(cicloId, insumo, demandasPorUnidade);
+        Map<String, Double> custosPorFilial = new LinkedHashMap<>();
+        for (Map.Entry<String, Integer> e : previa.entrySet()) {
+            int qtd = e.getValue();
+            if (qtd <= 0) {
+                continue;
+            }
+            double custoTotal = calcularCustoTotal(item, qtd, freteFactory);
+            if (custoTotal < 0 || !Double.isFinite(custoTotal)) {
+                throw new IllegalStateException("Débito inválido para a filial " + e.getKey() + ": custo " + custoTotal);
+            }
+            custosPorFilial.put(e.getKey(), custoTotal);
+        }
 
         Map<String, Integer> distribuicao = confirmarDistribuicao(perfil, cicloId, insumo, demandasPorUnidade);
 
@@ -100,7 +184,7 @@ public class ReposicaoPadariaFacade {
             if (qtd <= 0) {
                 continue;
             }
-            double custoTotal = calcularCustoTotal(item, qtd, freteFactory);
+            double custoTotal = custosPorFilial.get(e.getKey());
             if (!financeiroService.debitarContaFilial(e.getKey(), custoTotal)) {
                 throw new IllegalStateException("Distribuição confirmada, mas o débito da filial " + e.getKey() + " falhou.");
             }
@@ -109,12 +193,14 @@ public class ReposicaoPadariaFacade {
         return distribuicao;
     }
 
-    public boolean processarReposicao(String codigoFilial, String nomeInsumo, int qtdSolicitada, int qtdAtendida,
+    public boolean processarReposicao(PerfilAcesso perfil, String codigoFilial, String nomeInsumo,
+                                      int qtdSolicitada, int qtdAtendida,
                                       ItemReposicao item, FreteFactory freteFactory) {
+        exigirPerfil(perfil).exigirConfirmarDistribuicao();
         Objects.requireNonNull(item, "Item de reposição não pode ser nulo.");
         Objects.requireNonNull(freteFactory, "Fábrica de frete não pode ser nula.");
 
-        if (qtdSolicitada <= 0 || qtdAtendida <= 0) {
+        if (codigoFilial == null || codigoFilial.isBlank() || qtdSolicitada <= 0 || qtdAtendida <= 0) {
             return false;
         }
         if (!estoqueService.validarDisponibilidade(nomeInsumo, qtdSolicitada, qtdAtendida)) {
@@ -133,6 +219,20 @@ public class ReposicaoPadariaFacade {
 
         emitirExpedicao(codigoFilial, nomeInsumo, qtdAtendida, custoTotal);
         return true;
+    }
+
+    private <T> Map<String, T> filtrarPorPerfil(PerfilAcesso perfil, Map<String, T> origem) {
+        Map<String, T> filtrado = new LinkedHashMap<>();
+        for (Map.Entry<String, T> e : origem.entrySet()) {
+            if (perfil.podeConsultarPadaria(codigoDe(e.getKey()))) {
+                filtrado.put(e.getKey(), e.getValue());
+            }
+        }
+        return filtrado;
+    }
+
+    private String codigoDe(String unidade) {
+        return unidade.startsWith("Padaria ") ? unidade.substring("Padaria ".length()) : unidade;
     }
 
     private PerfilAcesso exigirPerfil(PerfilAcesso perfil) {
